@@ -1,0 +1,10 @@
+# Build output and local settings (never commit these)
+.gradle/
+build/
+.cxx/
+*.apk
+local.properties
+*.log
+.idea/
+*.iml
+.DS_Store
