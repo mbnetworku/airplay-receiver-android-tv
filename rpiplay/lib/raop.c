@@ -75,6 +75,7 @@ struct raop_conn_s {
     int authenticated;   /* the device has proven the password */
     char nonce[33];      /* Digest challenge for this connection */
     int denied;          /* the user refused this device on the TV */
+    int media_stream_started;
     int video_approved;  /* the owner already said yes to video on this connection */
 };
 typedef struct raop_conn_s raop_conn_t;
@@ -189,11 +190,12 @@ static pthread_mutex_t g_event_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_event_fd = -1;
 static raop_conn_t *g_event_conn = NULL;
 static char g_event_session[64] = "";
+#include "airplay_playlist.h"
 
 static void
 event_channel_forget(raop_conn_t *conn) {
     pthread_mutex_lock(&g_event_lock);
-    if (g_event_conn == conn) { g_event_conn = NULL; g_event_fd = -1; }
+    if (g_event_conn == conn) { cancel_playlist(); g_event_conn = NULL; g_event_fd = -1; }
     pthread_mutex_unlock(&g_event_lock);
 }
 
@@ -264,7 +266,27 @@ raop_http_request(raop_conn_t *conn, http_request_t *request, const char *method
 
     logger_log(conn->raop->logger, LOGGER_INFO, "HTTP %s %s", method, url);
 
-    if (!strcmp(method, "GET") && !strncmp(url, "/server-info", 12)) {
+    if (!strcmp(method, "GET") && !strcmp(url, "/youtube")) {
+        static const char page[] =
+            "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>Play YouTube on TV</title><style>body{font:18px system-ui;margin:2rem auto;padding:1rem;max-width:28rem}input,button{box-sizing:border-box;width:100%;font:inherit;padding:.7rem;margin:.4rem 0}</style><h1>Play YouTube on TV</h1><form><label>YouTube video link<input id=link type=url required placeholder=\"https://youtu.be/...\" autocomplete=off></label><button>Play on TV</button></form><p role=status></p><script>\n"
+            "const form=document.querySelector('form'),button=form.querySelector('button'),msg=document.querySelector('[role=status]');\n"
+            "form.onsubmit=async e=>{\n"
+            " e.preventDefault();\n"
+            " const u=new URL(document.querySelector('#link').value),parts=u.pathname.split('/');\n"
+            " let id;\n"
+            " if(u.hostname==='youtu.be') id=parts[1];\n"
+            " else if(['youtube.com','www.youtube.com','m.youtube.com'].includes(u.hostname)) id=u.pathname==='/watch'?u.searchParams.get('v'):['shorts','live'].includes(parts[1])?parts[2]:'';\n"
+            " if(!/^[a-zA-Z0-9_-]{11}$/.test(id||'')){msg.textContent='Paste a link to a single YouTube video.';return}\n"
+            " button.disabled=true;msg.textContent='Check the TV for an approval prompt.';\n"
+            " try{const r=await fetch('/play',{method:'POST',headers:{'Content-Type':'text/parameters'},body:'Content-Location: https://www.youtube.com/watch?v='+id});\n"
+            " msg.textContent=r.ok?'Sent to YouTube on your TV.':r.status===403?'Request declined.':'Could not start playback ('+r.status+').';}\n"
+            " catch{msg.textContent='Check the TV connection and try again.'}finally{button.disabled=false}\n"
+            "};</script>\n";
+        body = strdup(page);
+        bodylen = body ? strlen(body) : 0;
+        http_response_add_header(*response, "Content-Type", "text/html; charset=utf-8");
+        http_response_add_header(*response, "X-Frame-Options", "DENY");
+    } else if (!strcmp(method, "GET") && !strncmp(url, "/server-info", 12)) {
         int hwlen = 0;
         const char *hw = dnssd_get_hw_addr(conn->raop->dnssd, &hwlen);
         char id[3 * MAX_HWADDR_LEN];
@@ -274,6 +296,7 @@ raop_http_request(raop_conn_t *conn, http_request_t *request, const char *method
         plist_dict_set_item(d, "macAddress", plist_new_string(id));
         plist_dict_set_item(d, "features", plist_new_uint((uint64_t) 0x1E << 32 | 0x5A7FFFF7));
         plist_dict_set_item(d, "model", plist_new_string(GLOBAL_MODEL));
+        plist_dict_set_item(d, "vv", plist_new_uint(2));
         plist_dict_set_item(d, "protovers", plist_new_string("1.0"));
         plist_dict_set_item(d, "srcvers", plist_new_string("220.68"));
         http_reply_plist(*response, d, &body, &bodylen);
@@ -282,6 +305,7 @@ raop_http_request(raop_conn_t *conn, http_request_t *request, const char *method
         /* The phone asks to turn this connection around: from now on the TV sends events over it. */
         const char *sid = http_request_get_header(request, "X-Apple-Session-ID");
         pthread_mutex_lock(&g_event_lock);
+        cancel_playlist();
         g_event_fd = httpd_current_socket;
         g_event_conn = conn;
         snprintf(g_event_session, sizeof(g_event_session), "%s", sid ? sid : "");
@@ -293,11 +317,17 @@ raop_http_request(raop_conn_t *conn, http_request_t *request, const char *method
         http_response_add_header(*response, "Connection", "Upgrade");
         http_response_finish(*response, NULL, 0);
         return;
-    } else if (!strcmp(method, "POST") && !strncmp(url, "/play", 5)) {
+    } else if (!strcmp(method, "POST") && !strcmp(url, "/action")) {
+        if (!receive_playlist(conn, request)) {
+            http_response_destroy(*response);
+            *response = http_response_init("HTTP/1.1", 400, "Bad Request");
+        }
+    } else if (!strcmp(method, "POST") && !strcmp(url, "/play")) {
         int datalen = 0;
         const char *data = http_request_get_data(request, &datalen);
         char *loc = NULL;
         double start = 0.0;
+        int start_in_seconds = 0;
         plist_t root = NULL;
         if (data && datalen > 8 && !memcmp(data, "bplist", 6)) {
             plist_from_bin(data, datalen, &root);
@@ -309,15 +339,30 @@ raop_http_request(raop_conn_t *conn, http_request_t *request, const char *method
             if (PLIST_IS_STRING(n)) plist_get_string_val(n, &loc);
             n = plist_dict_get_item(root, "Start-Position");
             if (PLIST_IS_REAL(n)) plist_get_real_val(n, &start);
+            n = plist_dict_get_item(root, "Start-Position-Seconds");
+            if (PLIST_IS_REAL(n)) {
+                plist_get_real_val(n, &start);
+                start_in_seconds = 1;
+            } else if (PLIST_IS_UINT(n)) {
+                uint64_t seconds = 0;
+                plist_get_uint_val(n, &seconds);
+                start = (double) seconds;
+                start_in_seconds = 1;
+            }
             plist_free(root);
         } else if (data && datalen > 0) {
             /* "text/parameters" form: Content-Location: <url> and Start-Position: <fraction> lines */
             char *copy = malloc(datalen + 1);
             memcpy(copy, data, datalen); copy[datalen] = 0;
-            char *p = strstr(copy, "Content-Location: ");
-            if (p) { p += 18; char *e = strpbrk(p, "\r\n"); if (e) *e = 0; loc = strdup(p); }
-            p = strstr(copy, "Start-Position: ");
-            if (p) start = atof(p + 16);
+            char *save = NULL;
+            for (char *line = strtok_r(copy, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
+                char *value = strchr(line, ':');
+                if (!value) continue;
+                *value++ = 0;
+                value += strspn(value, " \t");
+                if (!strcasecmp(line, "Content-Location") && !loc && *value) loc = strdup(value);
+                if (!strcasecmp(line, "Start-Position")) start = atof(value);
+            }
             free(copy);
         }
         if (!loc) {
@@ -335,7 +380,14 @@ raop_http_request(raop_conn_t *conn, http_request_t *request, const char *method
             if (!ok) {
                 http_response_destroy(*response);
                 *response = http_response_init("HTTP/1.1", 403, "Forbidden");
-            } else if (cb->video_play && !cb->video_play(cb->cls, loc, start)) {
+            } else {
+                const char *sid = http_request_get_header(request, "X-Apple-Session-ID");
+                pthread_mutex_lock(&g_event_lock);
+                cancel_playlist();
+                if (same_event_peer(conn, sid)) snprintf(playlist_sid, sizeof(playlist_sid), "%s", sid);
+                pthread_mutex_unlock(&g_event_lock);
+            }
+            if (ok && cb->video_play && !cb->video_play(cb->cls, loc, start, start_in_seconds)) {
                 http_response_destroy(*response);
                 *response = http_response_init("HTTP/1.1", 500, "Internal Server Error");
             }
@@ -381,6 +433,9 @@ raop_http_request(raop_conn_t *conn, http_request_t *request, const char *method
             http_response_add_header(*response, "Content-Type", "text/parameters");
         }
     } else if (!strcmp(method, "POST") && !strncmp(url, "/stop", 5)) {
+        pthread_mutex_lock(&g_event_lock);
+        cancel_playlist();
+        pthread_mutex_unlock(&g_event_lock);
         if (cb->video_stop) cb->video_stop(cb->cls);
     } else {
         /* /action, /setProperty, /volume ... : nothing to do, but answer so the phone does not wait */
@@ -450,9 +505,7 @@ conn_init(void *opaque, unsigned char *local, int locallen, unsigned char *remot
     conn->locallen = locallen;
     conn->remotelen = remotelen;
 
-    if (raop->callbacks.conn_init) {
-        raop->callbacks.conn_init(raop->callbacks.cls);
-    }
+
 
     return conn;
 }
@@ -570,7 +623,7 @@ conn_destroy(void *ptr) {
     logger_log(conn->raop->logger, LOGGER_INFO, "Destroying connection");
     event_channel_forget(conn);
 
-    if (conn->raop->callbacks.conn_destroy) {
+    if (conn->media_stream_started && conn->raop->callbacks.conn_destroy) {
         conn->raop->callbacks.conn_destroy(conn->raop->callbacks.cls);
     }
 
@@ -586,7 +639,7 @@ conn_destroy(void *ptr) {
         raop_rtp_mirror_destroy(conn->raop_rtp_mirror);
     }
 
-    conn->raop->callbacks.video_flush(conn->raop->callbacks.cls);
+    if (conn->media_stream_started) conn->raop->callbacks.video_flush(conn->raop->callbacks.cls);
 
     free(conn->local);
     free(conn->remote);

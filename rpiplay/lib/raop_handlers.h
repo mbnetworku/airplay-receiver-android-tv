@@ -21,6 +21,12 @@
 #include <stdlib.h>
 #include <plist/plist.h>
 
+static void media_stream_started(raop_conn_t *conn) {
+    if (conn->media_stream_started) return;
+    conn->media_stream_started = 1;
+    if (conn->raop->callbacks.conn_init) conn->raop->callbacks.conn_init(conn->raop->callbacks.cls);
+}
+
 typedef void (*raop_handler_t)(raop_conn_t *, http_request_t *,
                                http_response_t *, char **, int *);
 
@@ -432,6 +438,7 @@ raop_handler_setup(raop_conn_t *conn,
                     if (conn->raop_rtp_mirror) {
                         raop_rtp_init_mirror_aes(conn->raop_rtp_mirror, stream_connection_id);
                         raop_rtp_start_mirror(conn->raop_rtp_mirror, use_udp, &dport);
+                        if (dport) media_stream_started(conn);
                         logger_log(conn->raop->logger, LOGGER_DEBUG, "Mirroring initialized successfully");
                     } else {
                         logger_log(conn->raop->logger, LOGGER_ERR, "Mirroring not initialized at SETUP, playing will fail!");
@@ -453,6 +460,7 @@ raop_handler_setup(raop_conn_t *conn,
 
                     if (conn->raop_rtp) {
                         raop_rtp_start_audio(conn->raop_rtp, use_udp, remote_cport, &cport, &dport);
+                        if (dport) media_stream_started(conn);
                         logger_log(conn->raop->logger, LOGGER_DEBUG, "RAOP initialized success");
                     } else {
                         logger_log(conn->raop->logger, LOGGER_ERR, "RAOP not initialized at SETUP, playing will fail!");

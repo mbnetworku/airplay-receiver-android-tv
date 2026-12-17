@@ -52,7 +52,7 @@ struct raop_callbacks_s {
     int   (*approve)(void *cls, const char *name, const char *model, const char *device_id);
 
     /* AirPlay video: the phone gives the TV a web address to play (Safari, Photos...) and then controls it */
-    int   (*video_play)(void *cls, const char *url, double start_fraction);   /* return 1 if playing started */
+    int   (*video_play)(void *cls, const char *url, double start, int start_in_seconds);   /* return 1 if playing started */
     void  (*video_rate)(void *cls, double rate);                              /* 0 = pause, 1 = play */
     void  (*video_seek)(void *cls, double seconds);
     void  (*video_stop)(void *cls);
@@ -72,6 +72,7 @@ RAOP_API int raop_is_running(raop_t *raop);
 RAOP_API void raop_stop(raop_t *raop);
 RAOP_API void raop_set_dnssd(raop_t *raop, dnssd_t *dnssd);
 /* Tells the phone what the TV's video player is doing: loading, playing, paused or stopped. */
+RAOP_API char *raop_fetch_playlist(const char *url, int *length);
 RAOP_API void raop_video_event(raop_t *raop, const char *state);
 /* Require this password (HTTP Digest) before a device may pair or start a session. NULL or empty = no password. */
 RAOP_API void raop_set_password(raop_t *raop, const char *password);

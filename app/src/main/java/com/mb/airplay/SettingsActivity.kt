@@ -31,7 +31,7 @@ private class SwitchView(c: Context) : View(c) {
     }
 }
 
-/** Settings, in the same pale tvOS style as the launcher: a big icon on the left, rows on the right. */
+/** AirPlay options use the launcher-selected palette, with the focused setting previewed at left. */
 class SettingsActivity : Activity() {
 
     private lateinit var list: LinearLayout
@@ -40,7 +40,7 @@ class SettingsActivity : Activity() {
     private lateinit var leftSub: TextView
     private var focusIndex = 0
 
-    // Colours for the light or dark look chosen in Settings
+    // Cache the launcher appearance for this render; the launcher owns the theme choice.
     private var dark = false
     private val bgRow get() = if (dark) 0x33FFFFFF else 0x99FFFFFF.toInt()
     private val rowTitle get() = if (dark) Color.WHITE else 0xFF1D2430.toInt()
@@ -51,8 +51,8 @@ class SettingsActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        dark = Prefs.dark(this)
-        val root = FrameLayout(this).apply { background = if (dark) Ui.nightBackground() else Ui.pastelBackground() }
+        dark = LauncherAppearance.sync(this)
+        val root = FrameLayout(this).apply { background = Ui.themeBackground(this@SettingsActivity) }
 
         root.addView(TextView(this).apply {
             text = "Settings"; setTextColor(if (dark) 0xFFC8CCD8.toInt() else 0xFF7C889E.toInt()); textSize = 30f; gravity = Gravity.CENTER
@@ -147,11 +147,6 @@ class SettingsActivity : Activity() {
             Prefs.setApproval(this, !ap); build()
         }
 
-        row("Appearance", if (dark) "Dark. Press OK to switch to the light look." else "Light. Press OK to switch to the dark look.", Glyph.MOON, dark) {
-            Prefs.setDark(this, !dark)
-            recreate()      // draw the screen again in the new colours
-        }
-
         val n = Prefs.approved(this).size
         row("Always-allowed devices", if (n == 0) "None yet. Choose \"Always allow\" when a device asks." else "$n device${if (n == 1) "" else "s"}. Press OK to forget them.", Glyph.DEVICES) {
             if (n > 0) TvDialog(this, "Forget always-allowed devices?", "They will have to ask again next time.", Glyph.DEVICES)
@@ -162,5 +157,15 @@ class SettingsActivity : Activity() {
         }
 
         list.post { list.getChildAt(focusIndex.coerceIn(0, list.childCount - 1))?.requestFocus() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Follow changes made in Apple TV Home when the user returns to AirPlay Settings.
+        val currentTheme = LauncherAppearance.sync(this)
+        if (currentTheme != dark) {
+            dark = currentTheme
+            recreate()
+        }
     }
 }

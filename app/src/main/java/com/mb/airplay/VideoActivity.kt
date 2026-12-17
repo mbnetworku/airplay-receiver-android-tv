@@ -39,6 +39,8 @@ class VideoActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        // Cache the launcher-selected palette before styling playback controls.
+        val darkTheme = LauncherAppearance.sync(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         surface = SurfaceView(this)
@@ -46,13 +48,17 @@ class VideoActivity : Activity() {
 
         // "Loading" / "Paused" label in the middle
         stateText = TextView(this).apply {
-            setTextColor(Color.WHITE); textSize = 22f; gravity = Gravity.CENTER
+            setTextColor(if (darkTheme) Color.WHITE else 0xFF1D2736.toInt()); textSize = 22f; gravity = Gravity.CENTER
             setPadding(dp(28), dp(14), dp(28), dp(14)); background = Ui.glass(this@VideoActivity, 30, 0x55); visibility = View.GONE
         }
         root.addView(stateText, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
 
         // Time and progress along the bottom (shown while paused or when you press a key)
-        timeText = TextView(this).apply { setTextColor(Color.WHITE); textSize = 18f; setPadding(0, 0, 0, dp(8)) }
+        timeText = TextView(this).apply {
+            setTextColor(if (darkTheme) Color.WHITE else 0xFF1D2736.toInt())
+            textSize = 18f
+            setPadding(0, 0, 0, dp(8))
+        }
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000 }
         bar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -64,14 +70,14 @@ class VideoActivity : Activity() {
 
         VideoSession.activity = this
         startPlayer()
-        load(VideoSession.url, VideoSession.startFraction)
+        load(VideoSession.url, VideoSession.startPosition, VideoSession.startInSeconds)
         ui.post(ticker)
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        load(VideoSession.url, VideoSession.startFraction)
+        load(VideoSession.url, VideoSession.startPosition, VideoSession.startInSeconds)
     }
 
     private fun startPlayer() {
@@ -79,7 +85,7 @@ class VideoActivity : Activity() {
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent("AppleCoreMedia/1.0.0.20G75 (Apple TV; U; CPU OS 16_6 like Mac OS X; en_us)")
             .setAllowCrossProtocolRedirects(true)
-        val p = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
+        val p = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DataSource.Factory { AirPlayDataSource(http) })).build()
         p.setVideoSurfaceView(surface)
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
@@ -108,12 +114,16 @@ class VideoActivity : Activity() {
     }
 
     /** Starts (or switches to) a video. `start` is how far in to begin, from 0 to 1. */
-    fun load(url: String, start: Double) {
+    fun load(url: String, start: Double, inSeconds: Boolean) {
         val p = player ?: return
-        pendingStart = start
+        pendingStart = if (inSeconds) 0.0 else start.coerceIn(0.0, 1.0)
         VideoSession.resetState()
         show("Loading...")
-        p.setMediaItem(MediaItem.fromUri(url))
+        val item = MediaItem.Builder().setUri(url).apply {
+            if (AirPlayDataSource.isPlaylist(android.net.Uri.parse(url))) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+        }.build()
+        if (inSeconds && start.isFinite() && start > 0) p.setMediaItem(item, (start * 1000).toLong())
+        else p.setMediaItem(item)
         p.prepare()
         p.playWhenReady = true
     }

@@ -121,11 +121,11 @@ static int cb_approve(void *, const char *name, const char *model, const char *i
     return ok ? 1 : 0;
 }
 // ---- AirPlay video: the phone sends a web address to play and then controls the player ----
-static int cb_video_play(void *, const char *url, double start) {
+static int cb_video_play(void *, const char *url, double start, int start_in_seconds) {
     JNIEnv *env = env_for_thread();
     if (!env) return 0;
     jstring ju = env->NewStringUTF(url);
-    jboolean ok = env->CallBooleanMethod(g_core, m_vplay, ju, (jdouble) start);
+    jboolean ok = env->CallBooleanMethod(g_core, m_vplay, ju, (jdouble) start, (jboolean) start_in_seconds);
     env->DeleteLocalRef(ju);
     return ok ? 1 : 0;
 }
@@ -176,7 +176,7 @@ Java_com_mb_airplay_AirPlayCore_nativeStart(JNIEnv *env, jobject self, jstring j
     m_volume = env->GetMethodID(c, "onVolume", "(F)V");
     m_flush = env->GetMethodID(c, "onFlush", "()V");
     m_approve = env->GetMethodID(c, "onApprove", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z");
-    m_vplay = env->GetMethodID(c, "onVideoPlay", "(Ljava/lang/String;D)Z");
+    m_vplay = env->GetMethodID(c, "onVideoPlay", "(Ljava/lang/String;DZ)Z");
     m_vrate = env->GetMethodID(c, "onVideoRate", "(D)V");
     m_vseek = env->GetMethodID(c, "onVideoSeek", "(D)V");
     m_vstop = env->GetMethodID(c, "onVideoStop", "()V");
@@ -252,4 +252,18 @@ Java_com_mb_airplay_AirPlayCore_nativeVideoEvent(JNIEnv *env, jobject self, jstr
     const char *st = env->GetStringUTFChars(jstate, nullptr);
     raop_video_event(g_raop, st);
     env->ReleaseStringUTFChars(jstate, st);
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_mb_airplay_AirPlayCore_nativeFetchPlaylist(JNIEnv *env, jobject, jstring url) {
+    const char *address = env->GetStringUTFChars(url, nullptr);
+    if (!address) return nullptr;
+    int size = 0;
+    char *bytes = raop_fetch_playlist(address, &size);
+    env->ReleaseStringUTFChars(url, address);
+    if (!bytes) return nullptr;
+    jbyteArray result = env->NewByteArray(size);
+    if (result) env->SetByteArrayRegion(result, 0, size, reinterpret_cast<jbyte *>(bytes));
+    free(bytes);
+    return result;
 }

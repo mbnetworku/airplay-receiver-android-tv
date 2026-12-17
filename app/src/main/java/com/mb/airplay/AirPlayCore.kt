@@ -29,6 +29,7 @@ class AirPlayCore(private val ctx: Context, private val ui: Listener) {
     }
 
     // ---- native side ----
+    external fun nativeFetchPlaylist(url: String): ByteArray?
     private external fun nativeStart(name: String, hw: ByteArray, password: String): Int
     private external fun nativeStop()
     private external fun nativeVideoEvent(state: String)
@@ -67,7 +68,13 @@ class AirPlayCore(private val ctx: Context, private val ui: Listener) {
         val port = nativeStart(tvName, hwAddress(), Prefs.password(ctx))
         if (port <= 0) { ui.onStatus("Could not start the AirPlay server (error $port)"); return }
         started = true
-        ui.onStatus("Ready. On your iPhone or Mac choose Screen Mirroring, then \"$tvName\".")
+        val address = runCatching {
+            java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())
+                .filter { it.isUp && !it.isLoopback }
+                .flatMap { java.util.Collections.list(it.inetAddresses) }
+                .firstOrNull { it is java.net.Inet4Address && it.isSiteLocalAddress }?.hostAddress
+        }.getOrNull()
+        ui.onStatus(address?.let { "For YouTube, open http://$it:$port/youtube on your phone" } ?: "Ready")
     }
 
     /** Starts again with the newest name / password from Settings. */
@@ -81,7 +88,7 @@ class AirPlayCore(private val ctx: Context, private val ui: Listener) {
     }
 
     // ---- video casting (Safari, Photos...): the phone sends a web address and controls the player ----
-    @Suppress("unused") fun onVideoPlay(url: String, start: Double): Boolean = VideoSession.play(ctx, this, url, start)
+    @Suppress("unused") fun onVideoPlay(url: String, start: Double, inSeconds: Boolean): Boolean = VideoSession.play(ctx, this, url, start, inSeconds)
     @Suppress("unused") fun onVideoRate(rate: Double) { VideoSession.rate(rate) }
     @Suppress("unused") fun onVideoSeek(seconds: Double) { VideoSession.seek(seconds) }
     @Suppress("unused") fun onVideoStop() { VideoSession.stop() }
@@ -244,8 +251,8 @@ class AirPlayCore(private val ctx: Context, private val ui: Listener) {
     private fun stopVideo() { synchronized(codecLock) { releaseCodec(); sps = null; pps = null } }
 
     // ---- audio ----
-    private var track: AudioTrack? = null
-    private var gain = 1f
+    @Volatile private var track: AudioTrack? = null
+    @Volatile private var gain = 1f
 
     @Suppress("unused")
     fun onPcm(buf: ByteBuffer, len: Int) {
@@ -270,6 +277,7 @@ class AirPlayCore(private val ctx: Context, private val ui: Listener) {
     }
 
     private fun stopAudio() {
+        gain = 1f
         val t = track ?: return
         track = null
         try { t.stop() } catch (_: Exception) {}

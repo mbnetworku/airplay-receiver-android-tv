@@ -11,8 +11,8 @@ android {
         minSdk = 21
         // All the permissions this app uses are the automatic kind, so no permission pop-ups on a TV.
         targetSdk = 33
-        versionCode = 8
-        versionName = "0.4.0"
+        versionCode = 15
+        versionName = "0.4.7"
         // The box is 32-bit ARM; arm64 is added so it also runs on newer boxes.
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         externalNativeBuild { cmake { cppFlags += "-std=c++14"; arguments += "-DANDROID_STL=c++_shared" } }

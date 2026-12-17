@@ -41,11 +41,14 @@ class MainActivity : Activity(), AirPlayCore.Listener {
     private val ui = Handler(Looper.getMainLooper())
     private var approvalDialog: TvDialog? = null
     private var mirroring = false
+    private var appliedDarkTheme = false
 
     private fun dp(v: Int) = Ui.dp(this, v)
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        // Read the launcher's theme before creating any companion UI surfaces or icons.
+        appliedDarkTheme = LauncherAppearance.sync(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
 
@@ -80,91 +83,161 @@ class MainActivity : Activity(), AirPlayCore.Listener {
     }
 
     // ---- the home screen ----
+    // Build one compact status chip so protection details don't dominate the home screen.
     private fun chip(glyph: Int): Pair<LinearLayout, TextView> {
-        val t = TextView(this).apply { setTextColor(0xFFD6DAE6.toInt()); textSize = 15f }
+        val chipInk = if (Prefs.dark(this)) 0xFFD6DAE6.toInt() else 0xFF4F5D70.toInt()
+        val t = TextView(this).apply { setTextColor(chipInk); textSize = 14f; maxLines = 1 }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(7), dp(18), dp(7)); background = Ui.glass(this@MainActivity, 24, 0x1E)
-            addView(Glyph(this@MainActivity, glyph), LinearLayout.LayoutParams(dp(24), dp(24)).apply { rightMargin = dp(8) })
+            setPadding(dp(12), dp(7), dp(14), dp(7)); background = Ui.glass(this@MainActivity, 22, 0x1E)
+            addView(Glyph(this@MainActivity, glyph), LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(8) })
             addView(t)
         }
         return box to t
     }
 
+    // Use small numbered rows for the three remote-control steps.
     private fun step(n: Int, textView: TextView): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         addView(TextView(this@MainActivity).apply {
-            text = n.toString(); setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER; background = Ui.glass(this@MainActivity, 14, 0x30)
-        }, LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(14) })
-        addView(textView)
+            text = n.toString(); setTextColor(Color.WHITE); textSize = 13f; gravity = Gravity.CENTER
+            background = Ui.roundRect(this@MainActivity, 14, 0x553D7DCC)
+        }, LinearLayout.LayoutParams(dp(26), dp(26)).apply { rightMargin = dp(11) })
+        addView(textView, LinearLayout.LayoutParams(0, -2, 1f))
     }
 
-    private fun stepText(s: String) = TextView(this).apply { text = s; setTextColor(0xFFB8BCC8.toInt()); textSize = 17f; setSingleLine(true) }
+    // Keep instructional text readable at TV distance while allowing longer translated names to wrap.
+    private fun stepText(s: String) = TextView(this).apply {
+        text = s
+        setTextColor(if (Prefs.dark(this@MainActivity)) 0xFFD0D5E0.toInt() else 0xFF586679.toInt())
+        textSize = 15f
+        maxLines = 2
+    }
 
     private fun buildHome(): FrameLayout {
-        val f = FrameLayout(this).apply { background = Ui.nightBackground() }
-
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-
-        // App icon tile
-        val tile = FrameLayout(this).apply { background = Ui.glass(this@MainActivity, 30, 0x30); elevation = dp(10).toFloat() }
-        tile.addView(Glyph(this, Glyph.AIRPLAY), FrameLayout.LayoutParams(dp(78), dp(78), Gravity.CENTER))
-        col.addView(tile, LinearLayout.LayoutParams(dp(112), dp(112)))
-
-        col.addView(TextView(this).apply {
-            text = "AirPlay"; setTextColor(Color.WHITE); textSize = 38f; gravity = Gravity.CENTER
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
-
-        // TV name pill
-        val namePill = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(7), dp(24), dp(7)); background = Ui.glass(this@MainActivity, 28, 0x2A)
+        val dark = Prefs.dark(this)
+        val primaryInk = if (dark) Color.WHITE else 0xFF1D2736.toInt()
+        val mutedInk = if (dark) 0xFF9FAABD.toInt() else 0xFF66758A.toInt()
+        val secondaryInk = if (dark) 0xFFADB6C7.toInt() else 0xFF526176.toInt()
+        val f = FrameLayout(this).apply { background = Ui.themeBackground(this@MainActivity) }
+        // A single restrained dashboard replaces the oversized logo and loose full-screen rows.
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(20), dp(22), dp(18))
+            background = Ui.dashboardPanel(this@MainActivity)
         }
-        namePill.addView(Glyph(this, Glyph.TV), LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(10) })
-        nameText = TextView(this).apply { setTextColor(Color.WHITE); textSize = 20f }
-        namePill.addView(nameText)
-        col.addView(namePill, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
 
-        // How to connect
+        // Compact brand header with a clear app title and a short supporting label.
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val tile = FrameLayout(this).apply { background = Ui.glass(this@MainActivity, 18, 0x30) }
+        tile.addView(Glyph(this, Glyph.AIRPLAY), FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER))
+        header.addView(tile, LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(14) })
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+        brand.addView(TextView(this).apply {
+            text = "AirPlay"; setTextColor(primaryInk); textSize = 23f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        })
+        brand.addView(TextView(this).apply {
+            text = "Stream video or mirror your screen"; setTextColor(mutedInk); textSize = 13f
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(3) })
+        header.addView(brand)
+        panel.addView(header)
+
+        // Separate the device identity from the quick instructions for easier scanning.
+        panel.addView(View(this).apply { setBackgroundColor(if (dark) 0x22FFFFFF else 0x337185A0) }, LinearLayout.LayoutParams(-1, dp(1)).apply {
+            topMargin = dp(14); bottomMargin = dp(14)
+        })
+        val content = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val destination = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(13), dp(14), dp(13)); background = Ui.glass(this@MainActivity, 18, 0x16)
+        }
+        destination.addView(TextView(this).apply {
+            text = "AIRPLAY DESTINATION"; setTextColor(mutedInk); textSize = 11f; letterSpacing = 0.08f
+        })
+        val nameLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        nameLine.addView(Glyph(this, Glyph.TV), LinearLayout.LayoutParams(dp(25), dp(25)).apply { rightMargin = dp(9) })
+        nameText = TextView(this).apply { setTextColor(primaryInk); textSize = 20f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        nameLine.addView(nameText, LinearLayout.LayoutParams(0, -2, 1f))
+        destination.addView(nameLine, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+        destination.addView(TextView(this).apply {
+            text = "Choose this TV on your Apple device."; setTextColor(secondaryInk); textSize = 13f; maxLines = 2
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        content.addView(destination, LinearLayout.LayoutParams(0, -2, 0.9f))
+
+        val instructions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(4), 0, dp(4))
+        }
+        instructions.addView(TextView(this).apply {
+            text = "Connect in seconds"; setTextColor(primaryInk); textSize = 17f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        })
         step3 = stepText("")
         val steps = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        steps.addView(step(1, stepText("Open Control Center")))
-        steps.addView(step(2, stepText("Tap Screen Mirroring")), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
-        steps.addView(step(3, step3), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
-        col.addView(steps, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(20) })
+        steps.addView(step(1, stepText("Open Control Center or start a video")))
+        steps.addView(step(2, stepText("Choose Screen Mirroring or AirPlay")), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        steps.addView(step(3, step3), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        instructions.addView(steps, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        content.addView(instructions, LinearLayout.LayoutParams(0, -2, 1.1f))
+        panel.addView(content)
 
-        // Password / approval chips
+        // Keep security state visible, but small enough to leave the device name as the focus.
         val (pBox, pText) = chip(Glyph.LOCK); passwordChip = pText
         val (aBox, aText) = chip(Glyph.SHIELD); approvalChip = aText
-        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        chips.addView(pBox); chips.addView(aBox, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(16) })
-        col.addView(chips, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(22) })
+        val footer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        footer.addView(pBox)
+        footer.addView(aBox, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
+        panel.addView(footer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
 
-        statusText = TextView(this).apply { setTextColor(0xFFFFB454.toInt()); textSize = 15f; gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) }
-        col.addView(statusText)
+        // Network diagnostics remain available but use a quiet, wrapped line at the panel edge.
+        statusText = TextView(this).apply {
+            setTextColor(0xFFFFC36B.toInt()); textSize = 11f; gravity = Gravity.CENTER
+            maxLines = 2; setPadding(0, dp(7), 0, 0)
+        }
+        panel.addView(statusText, LinearLayout.LayoutParams(-1, -2))
+        val panelWidth = minOf(dp(640), resources.displayMetrics.widthPixels - dp(88))
+        f.addView(panel, FrameLayout.LayoutParams(panelWidth, -2, Gravity.CENTER))
 
-        f.addView(col, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-
-        // Settings: a glass pill at the top right, like the launcher's
+        // Settings stays at the top right and keeps a large enough focus target for a remote.
         settingsPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(22), dp(10), dp(26), dp(10)); isFocusable = true; isClickable = true; isFocusableInTouchMode = true
+            setPadding(dp(16), dp(9), dp(20), dp(9)); isFocusable = true; isClickable = true; isFocusableInTouchMode = true
         }
         val gear = Glyph(this, Glyph.GEAR)
-        val label = TextView(this).apply { text = "Settings"; textSize = 21f }
-        settingsPill.addView(gear, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(12) })
+        val label = TextView(this).apply { text = "Settings"; textSize = 17f }
+        settingsPill.addView(gear, LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(9) })
         settingsPill.addView(label)
         fun paint(has: Boolean) {
             settingsPill.background = if (has) Ui.roundRect(this, 36, Color.WHITE) else Ui.glass(this, 36, 0x30)
-            label.setTextColor(if (has) 0xFF111111.toInt() else Color.WHITE)
-            gear.ink = if (has) 0xFF111111.toInt() else Color.WHITE
-            settingsPill.animate().scaleX(if (has) 1.06f else 1f).scaleY(if (has) 1.06f else 1f).setDuration(120).start()
+            label.setTextColor(if (has) 0xFF111111.toInt() else if (dark) 0xD9FFFFFF.toInt() else 0xFF33445A.toInt())
+            gear.ink = if (has) 0xFF111111.toInt() else if (dark) 0xD9FFFFFF.toInt() else 0xFF33445A.toInt()
+            settingsPill.animate().scaleX(if (has) 1.04f else 1f).scaleY(if (has) 1.04f else 1f).setDuration(120).start()
         }
         paint(false)
         settingsPill.setOnFocusChangeListener { _, has -> paint(has) }
         settingsPill.setOnClickListener { openSettings() }
-        f.addView(settingsPill, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = dp(40); rightMargin = dp(60) })
+        f.addView(settingsPill, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = dp(24); rightMargin = dp(28) })
+        val windowsButton = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(15), dp(9), dp(17), dp(9)); isFocusable = true; isClickable = true; isFocusableInTouchMode = true
+            val icon = Glyph(this@MainActivity, Glyph.DEVICES)
+            val text = TextView(this@MainActivity).apply { this.text = "Windows sharing"; textSize = 15f }
+            addView(icon, LinearLayout.LayoutParams(dp(24), dp(24)).apply { rightMargin = dp(8) })
+            addView(text)
+            fun paint(has: Boolean) {
+                background = if (has) Ui.roundRect(this@MainActivity, 24, Color.WHITE) else Ui.glass(this@MainActivity, 24, 0x30)
+                text.setTextColor(if (has) 0xFF111111.toInt() else if (dark) 0xD9FFFFFF.toInt() else 0xFF33445A.toInt())
+                icon.ink = if (has) 0xFF111111.toInt() else if (dark) 0xD9FFFFFF.toInt() else 0xFF33445A.toInt()
+                animate().scaleX(if (has) 1.04f else 1f).scaleY(if (has) 1.04f else 1f).setDuration(120).start()
+            }
+            paint(false)
+            setOnFocusChangeListener { _, has -> paint(has) }
+            setOnClickListener { startActivity(Intent(this@MainActivity, WindowsSharingActivity::class.java)) }
+        }
+        f.addView(windowsButton, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
+            topMargin = dp(24)
+            leftMargin = dp(28)
+        })
         return f
     }
 
@@ -179,6 +252,15 @@ class MainActivity : Activity(), AirPlayCore.Listener {
 
     override fun onResume() {
         super.onResume()
+        // Repaint the dashboard when returning after the launcher appearance was changed.
+        val currentDarkTheme = LauncherAppearance.sync(this)
+        if (currentDarkTheme != appliedDarkTheme) {
+            appliedDarkTheme = currentDarkTheme
+            val homeIndex = root.indexOfChild(home).coerceAtLeast(1)
+            root.removeView(home)
+            home = buildHome()
+            root.addView(home, homeIndex.coerceAtMost(root.childCount), FrameLayout.LayoutParams(-1, -1))
+        }
         refreshAll()
         // Name or password changed in Settings: restart the receiver so the new values are used.
         if (Prefs.takeDirty(this)) {

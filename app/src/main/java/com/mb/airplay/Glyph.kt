@@ -9,7 +9,8 @@ import android.view.View
 
 /** Small line icons drawn in code (no image files), in the same style as the launcher's icons. */
 class Glyph(c: Context, private val kind: Int) : View(c) {
-    var ink: Int = 0xFFFFFFFF.toInt()
+    // Use a deep neutral symbol on frosted Light surfaces and a softened white symbol in Dark mode.
+    var ink: Int = if (Prefs.dark(c)) 0xD9FFFFFF.toInt() else 0xFF33445A.toInt()
         set(v) { field = v; invalidate() }
 
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {

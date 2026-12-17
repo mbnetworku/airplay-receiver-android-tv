@@ -13,7 +13,8 @@ object VideoSession {
 
     // What to play when the player screen opens
     @Volatile var url: String = ""
-    @Volatile var startFraction: Double = 0.0
+    @Volatile var startPosition: Double = 0.0
+    @Volatile var startInSeconds = false
 
     // What the player is doing right now (updated by the player screen twice a second, read when the phone asks)
     @Volatile var duration = 0.0
@@ -21,14 +22,28 @@ object VideoSession {
     @Volatile var rate = 0.0
     @Volatile var ready = false
 
-    fun play(ctx: Context, c: AirPlayCore, address: String, start: Double): Boolean {
+    fun play(ctx: Context, c: AirPlayCore, address: String, start: Double, inSeconds: Boolean): Boolean {
+        val uri = android.net.Uri.parse(address)
+        if (uri.scheme == "https" && uri.host == "www.youtube.com" && uri.path == "/watch") {
+            val id = uri.getQueryParameter("v") ?: return false
+            if (!id.matches(Regex("[A-Za-z0-9_-]{11}"))) return false
+            val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/watch?v=$id"))
+                .setPackage("com.google.android.youtube.tv").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            return try {
+                ctx.startActivity(intent)
+                true
+            } catch (_: android.content.ActivityNotFoundException) {
+                false
+            }
+        }
         core = c
         url = address
-        startFraction = start
+        startPosition = start
+        startInSeconds = inSeconds
         resetState()
         val a = activity
         if (a != null) {
-            a.runOnUiThread { a.load(address, start) }     // already open: just switch video
+            a.runOnUiThread { a.load(address, start, inSeconds) }     // already open: just switch video
         } else {
             ctx.startActivity(Intent(ctx, VideoActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         }

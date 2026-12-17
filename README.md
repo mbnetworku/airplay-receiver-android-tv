@@ -4,6 +4,10 @@
 
 Show your iPhone, iPad or Mac screen on the TV, or send a video from Safari or the Photos app to play full screen on the TV, just like an Apple TV.
 
+## Download
+
+**Latest version: 0.4.7.** [Download the Android TV APK](https://raw.githubusercontent.com/mbnetworku/airplay-receiver-android-tv/main/releases/AirPlay-Receiver-0.4.7.apk) or browse the [GitHub Releases](https://github.com/mbnetworku/airplay-receiver-android-tv/releases).
+
 <p align="center">
   <img src="docs/home.png" width="48%" alt="Home screen">
   <img src="docs/settings-light.png" width="48%" alt="Settings, light look">
@@ -22,7 +26,7 @@ Show your iPhone, iPad or Mac screen on the TV, or send a video from Safari or t
 | **Rename the TV** | Choose the name your devices show in the AirPlay list (for example "Living Room TV"). |
 | **Password** | Optional. Devices must type your password before they can connect. |
 | **Ask before connecting** | The TV shows **Allow / Always allow / Deny** when a new device connects. Devices you choose "Always allow" are remembered. |
-| **Light and dark look** | Pick the look of the Settings screen. |
+| **Theme matching** | The home screen and Settings follow the Light or Dark appearance selected in Apple TV Home. |
 | **Made for a remote control** | Big buttons, everything works with the arrow keys and OK. |
 
 It is free, open source, has no ads and sends no data anywhere. The only internet use is the video you choose to cast.
@@ -34,7 +38,7 @@ It is free, open source, has no ads and sends no data anywhere. The only interne
 
 ## Install
 
-1. Download the APK (`app-release.apk`) from the **Releases** page of this repository, or [build it yourself](#build-it-yourself).
+1. Download the [latest 0.4.7 APK](https://raw.githubusercontent.com/mbnetworku/airplay-receiver-android-tv/main/releases/AirPlay-Receiver-0.4.7.apk), or browse the **Releases** page or [build it yourself](#build-it-yourself).
 2. Copy it to the TV (USB stick, or a file manager app) and open it to install.
    - *Some operator boxes delete apps installed from outside the Play Store within seconds. If that happens, install the APK through a file manager app on the TV (open the file in the file manager rather than installing it with a computer cable).*
 3. Open **AirPlay Receiver** from your apps. Leave it open while you cast.
@@ -76,7 +80,7 @@ Open **Settings** (the button at the top right of the home screen, or the **Menu
 - **Name**: the name shown on your phone. The receiver restarts by itself when you change it.
 - **Password**: tick it on, type a password of at least 4 characters. Your phone will ask for it when connecting. Choose **Turn off** to remove it.
 - **Ask before connecting**: switch the Allow / Deny question on or off.
-- **Appearance**: switch between the light and dark look.
+- **Appearance** follows Apple TV Home → Settings → Appearance. Change Light/Dark there and reopen AirPlay Receiver to apply it.
 - **Always-allowed devices**: see how many devices are remembered and forget them all.
 
 > **Typing tip:** on a TV the on-screen keyboard uses the arrow keys itself. Type the text, press **Back** once to close the keyboard, then move down to **Save**.
@@ -161,3 +165,13 @@ This project stands on the work of others:
 - **AndroidX Media3 / ExoPlayer**, Apache-2.0.
 
 **Disclaimer:** this is an independent project. It is not made by, or connected to, Apple. "AirPlay", "FairPlay" and "Apple TV" are trademarks of Apple Inc. The software is meant for personal use, so you can show your own devices on your own TV.
+
+
+## Windows screen sharing
+
+1. Connect the Windows PC and Android TV to the same trusted home network.
+2. On Windows, install Node.js if needed and run `windows-share\Start-Windows-Sharing.cmd`. If Windows Firewall asks, allow Node.js on private networks only.
+3. Open http://127.0.0.1:8787 in Chrome or Edge. On the TV, open **Windows sharing** and select the laptop when it appears. If discovery fails, enter the address shown on the PC, including the pairing token. If several addresses appear, choose the PC's Wi-Fi or Ethernet address on the same network as the TV.
+4. Select **Share screen** in the browser, choose **Entire Screen**, and turn on **Share system audio** in the capture dialog if offered. Select **Stop sharing** when finished.
+
+WebRTC carries picture and captured audio in one session over the local network. It introduces some delay, and the browser and TV determine the buffer and actual latency. This mode uses the Windows sender page. Use the regular AirPlay screen for Apple devices.
